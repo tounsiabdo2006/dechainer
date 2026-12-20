@@ -75,6 +75,21 @@ class AccessibilityBootProtectionTest {
     }
 
     @Test
+    fun `boot suspension never touches Settings or other critical packages`() {
+        shadowOf(context.packageManager).installPackage(PackageInfo().apply {
+            packageName = "com.android.settings"
+            applicationInfo = ApplicationInfo().apply { packageName = "com.android.settings" }
+        })
+        AccessibilityBootProtection.recordExpectedEnabled(context, true)
+        AccessibilityBootProtection.updateControlledPackages(context, setOf(controlledApp, "com.android.settings"))
+
+        AccessibilityBootReceiver().onReceive(context, Intent(Intent.ACTION_SHUTDOWN))
+
+        assertTrue(dpm.isPackageSuspended(admin, controlledApp))
+        assertFalse(dpm.isPackageSuspended(admin, "com.android.settings"))
+    }
+
+    @Test
     fun `LOCKED_BOOT_COMPLETED does nothing when accessibility was legitimately disabled`() {
         AccessibilityBootProtection.recordExpectedEnabled(context, false)
         AccessibilityBootProtection.updateControlledPackages(context, setOf(controlledApp))

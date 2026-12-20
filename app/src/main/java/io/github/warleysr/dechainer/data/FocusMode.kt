@@ -380,7 +380,7 @@ object FocusMode {
         val admin = DeviceAdmin.component
         if (!dpm.isAdminActive(admin)) return
 
-        val targets = getAllTargetApps(context)
+        val targets = CriticalPackages.filterSafe(context, getAllTargetApps(context)).toSet()
         val claimed = getActiveSuspension(context)
 
         val dropped = claimed - targets

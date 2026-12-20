@@ -59,7 +59,9 @@ object AccessibilityBootProtection {
      */
     fun suspendControlledForBoot(context: Context): Boolean {
         if (!isExpectedEnabled(context)) return false
-        val packages = getControlledPackages(context)
+        // System essentials (Settings, SystemUI, dialer, launcher...) are never suspended here: if the
+        // Accessibility service doesn't come back, the user must still be able to reach them.
+        val packages = CriticalPackages.filterSafe(context, getControlledPackages(context))
         if (packages.isEmpty()) return false
 
         val dpm = context.getSystemService(DevicePolicyManager::class.java) ?: return false

@@ -54,6 +54,7 @@ import io.github.warleysr.dechainer.data.ApkUpdateInstaller
 import io.github.warleysr.dechainer.data.AppBackgroundMediaSettings
 import io.github.warleysr.dechainer.data.AppGroupRepository
 import io.github.warleysr.dechainer.data.AppRepository
+import io.github.warleysr.dechainer.data.CriticalPackages
 import io.github.warleysr.dechainer.data.AppSessionLimits
 import io.github.warleysr.dechainer.data.AppTimeLimits
 import io.github.warleysr.dechainer.data.AppTimeWindows
@@ -820,6 +821,10 @@ class DechainerAccessibilityService : AccessibilityService() {
 
             val eligiblePackages = packages.filter { pkg ->
                 if (suspend) {
+                    if (CriticalPackages.isCritical(context, pkg)) {
+                        Timber.d("Skipping automatic suspension ($reason) of critical package $pkg")
+                        return@filter false
+                    }
                     if (AppRepository.shouldBlockSuspension(pkg, reason)) {
                         Timber.d("Skipping automatic installation block ($reason) for $pkg: manually unsuspended by user")
                         false

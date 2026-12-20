@@ -234,9 +234,53 @@ object DeviceOwnerRepository {
         }
     }
 
+    /**
+     * Undoes everything this app imposes through Device Owner.
+     *
+     * Android keeps package suspensions, hidden flags, uninstall blocks and application restrictions
+     * after ownership ends, and nothing can lift them afterwards (even for Settings). They must be
+     * lifted *before* [DevicePolicyManager.clearDeviceOwnerApp]. Every step is best-effort, so one
+     * failure never stops the others or blocks the removal itself.
+     */
+    @Suppress("DEPRECATION")
+    fun releaseAllPolicies() {
+        if (!isDeviceOwner()) return
+
+        val packages = runCatching {
+            context.packageManager
+                .getInstalledApplications(PackageManager.MATCH_UNINSTALLED_PACKAGES)
+                .map { it.packageName }
+        }.onFailure { Timber.w(it, "releaseAllPolicies: could not list packages") }
+            .getOrDefault(emptyList())
+
+        // Suspensions: lifting is harmless for packages that aren't suspended.
+        runCatching { dpm.setPackagesSuspended(adminName, packages.toTypedArray(), false) }
+            .onSuccess { failed -> if (failed.isNotEmpty()) Timber.w("releaseAllPolicies: could not unsuspend ${failed.toList()}") }
+            .onFailure { Timber.w(it, "releaseAllPolicies: unsuspend failed") }
+
+        packages.forEach { pkg ->
+            runCatching { if (dpm.isApplicationHidden(adminName, pkg)) dpm.setApplicationHidden(adminName, pkg, false) }
+            runCatching { if (dpm.isUninstallBlocked(adminName, pkg)) dpm.setUninstallBlocked(adminName, pkg, false) }
+            runCatching {
+                if (!dpm.getApplicationRestrictions(adminName, pkg).isEmpty()) {
+                    dpm.setApplicationRestrictions(adminName, pkg, android.os.Bundle())
+                }
+            }
+        }
+
+        runCatching {
+            val restrictions = dpm.getUserRestrictions(adminName)
+            restrictions.keySet()
+                .filter { restrictions.getBoolean(it, false) }
+                .forEach { key -> runCatching { dpm.clearUserRestriction(adminName, key) } }
+        }.onFailure { Timber.w(it, "releaseAllPolicies: could not clear user restrictions") }
+    }
+
     /** Removes device-owner status, or requests it via Shizuku with setup bypass — returns the command output. */
     fun processDeviceOwnerPrivileges(remove: Boolean = false): String {
         if (remove && dpm.isAdminActive(adminName)) {
+            // Lift every suspension/hide/block first; once ownership ends nothing can undo them.
+            releaseAllPolicies()
             dpm.clearDeviceOwnerApp(packageName)
             return ""
         }
